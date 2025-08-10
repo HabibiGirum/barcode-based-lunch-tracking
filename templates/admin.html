@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Admin Panel - Lunch Tracking System</title>
+    <link rel="stylesheet" href="/static/css/style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>🔧 Admin Panel</h1>
+        <a href="/" class="back-btn">← Back to Scanner</a>
+      </header>
+
+      <main>
+        <div class="admin-section">
+          <h2>Create New User</h2>
+          <form id="createUserForm" class="admin-form">
+            <div class="form-group">
+              <input
+                type="text"
+                id="userName"
+                placeholder="Full Name"
+                required />
+            </div>
+            <div class="form-group">
+              <input
+                type="email"
+                id="userEmail"
+                placeholder="Email Address"
+                required />
+            </div>
+            <button type="submit">Create User & Generate QR Code</button>
+          </form>
+          <div id="createResult" class="result-display"></div>
+        </div>
+
+        <div class="admin-section">
+          <h2>User Management</h2>
+          <div class="users-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Status</th>
+                  <th>QR Code</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for user in users %}
+                <tr>
+                  <td>{{ user.id }}</td>
+                  <td>{{ user.name }}</td>
+                  <td>{{ user.email }}</td>
+                  <td>
+                    <span
+                      class="status-badge {{ 'active' if user.is_active else 'inactive' }}">
+                      {{ 'Active' if user.is_active else 'Inactive' }}
+                    </span>
+                  </td>
+                  <td>
+                    {% if user.qr_code_path %}
+                    <a
+                      href="/static/barcodes/{{ user.qr_code_path }}"
+                      target="_blank"
+                      class="qr-link">
+                      View QR
+                    </a>
+                    {% else %}
+                    <span class="no-qr">No QR</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <button
+                      onclick="toggleUserStatus({{ user.id }})"
+                      class="toggle-btn">
+                      {{ 'Deactivate' if user.is_active else 'Activate' }}
+                    </button>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="admin-section">
+          <h2>Recent Lunch Records</h2>
+          <div class="lunch-table">
+            {% if lunch_records %}
+            <table>
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Lunch Time</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for record in lunch_records %}
+                <tr>
+                  <td>{{ record.user.name }}</td>
+                  <td>{{ record.timestamp.strftime('%Y-%m-%d %H:%M') }}</td>
+                  <td>
+                    {% if record.timestamp %} {% set time_diff = (now -
+                    record.timestamp).total_seconds() / 3600 %} {% if time_diff
+                    < 12 %}
+                    <span class="status-badge cooldown">In Cooldown</span>
+                    {% else %}
+                    <span class="status-badge available">Available</span>
+                    {% endif %} {% else %}
+                    <span class="status-badge">Unknown</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            {% else %}
+            <p class="no-records">No lunch records found.</p>
+            {% endif %}
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      document
+        .getElementById("createUserForm")
+        .addEventListener("submit", function (e) {
+          e.preventDefault();
+          createUser();
+        });
+
+      function createUser() {
+        const formData = new FormData();
+        formData.append("name", document.getElementById("userName").value);
+        formData.append("email", document.getElementById("userEmail").value);
+
+        fetch("/create_user", {
+          method: "POST",
+          body: formData,
+        })
+          .then((response) => response.json())
+          .then((data) => {
+            if (data.message) {
+              showCreateResult(data.message, "success");
+              if (data.qr_code) {
+                showCreateResult(`QR Code generated: ${data.qr_code}`, "info");
+              }
+              document.getElementById("createUserForm").reset();
+              // Reload page to show new user
+              setTimeout(() => location.reload(), 2000);
+            }
+          })
+          .catch((error) => {
+            showCreateResult("Error creating user: " + error.message, "error");
+          });
+      }
+
+      function showCreateResult(message, type) {
+        const resultDiv = document.getElementById("createResult");
+        resultDiv.innerHTML = "";
+        const messageDiv = document.createElement("div");
+        messageDiv.className = `message ${type}`;
+        messageDiv.textContent = message;
+        resultDiv.appendChild(messageDiv);
+      }
+
+      function toggleUserStatus(userId) {
+        const formData = new FormData();
+        formData.append("user_id", userId);
+
+        fetch("/toggle_user_status", {
+          method: "POST",
+          body: formData,
+        })
+          .then((response) => response.json())
+          .then((data) => {
+            if (data.message) {
+              alert(data.message);
+              location.reload();
+            }
+          })
+          .catch((error) => {
+            alert("Error toggling user status: " + error.message);
+          });
+      }
+    </script>
+  </body>
+</html>

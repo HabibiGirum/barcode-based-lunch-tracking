@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lunch Tracking System</title>
+    <link rel="stylesheet" href="/static/css/style.css" />
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>🍽️ Lunch Tracking System</h1>
+        <p>Scan your QR code to track your lunch</p>
+      </header>
+
+      <main>
+        <div class="scanner-section">
+          <h2>QR Code Scanner</h2>
+          <div id="reader" class="qr-reader"></div>
+          <div id="result" class="result-display"></div>
+        </div>
+
+        <div class="manual-entry">
+          <h3>Manual Entry</h3>
+          <form id="manualForm" class="manual-form">
+            <input
+              type="number"
+              id="userId"
+              placeholder="Enter User ID"
+              required />
+            <button type="submit">Check Lunch Status</button>
+          </form>
+          <div id="manualResult" class="result-display"></div>
+        </div>
+
+        <div class="admin-link">
+          <a href="/admin" class="admin-btn">Admin Panel</a>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      let html5QrcodeScanner = null;
+
+      function onScanSuccess(decodedText, decodedResult) {
+        // Parse the QR code data
+        const parts = decodedText.split(":");
+        if (parts.length >= 2 && parts[0] === "user") {
+          const userId = parts[1];
+          processLunchScan(userId);
+        } else {
+          showResult("Invalid QR code format", "error");
+        }
+      }
+
+      function onScanFailure(error) {
+        // Handle scan failure silently
+      }
+
+      function processLunchScan(userId) {
+        const formData = new FormData();
+        formData.append("user_id", userId);
+
+        fetch("/scan_lunch", {
+          method: "POST",
+          body: formData,
+        })
+          .then((response) => response.json())
+          .then((data) => {
+            if (data.status === "already_eaten") {
+              showResult(data.message, "warning");
+              showResult(`Next available: ${data.next_available}`, "info");
+            } else {
+              showResult(data.message, "success");
+              showResult(`Next available: ${data.next_available}`, "info");
+            }
+          })
+          .catch((error) => {
+            showResult("Error processing scan: " + error.message, "error");
+          });
+      }
+
+      function showResult(message, type) {
+        const resultDiv = document.getElementById("result");
+        const messageDiv = document.createElement("div");
+        messageDiv.className = `message ${type}`;
+        messageDiv.textContent = message;
+        resultDiv.appendChild(messageDiv);
+
+        // Auto-remove after 5 seconds
+        setTimeout(() => {
+          messageDiv.remove();
+        }, 5000);
+      }
+
+      // Manual form submission
+      document
+        .getElementById("manualForm")
+        .addEventListener("submit", function (e) {
+          e.preventDefault();
+          const userId = document.getElementById("userId").value;
+          checkLunchStatus(userId);
+        });
+
+      function checkLunchStatus(userId) {
+        fetch(`/lunch_status/${userId}`)
+          .then((response) => response.json())
+          .then((data) => {
+            const resultDiv = document.getElementById("manualResult");
+            resultDiv.innerHTML = "";
+
+            if (data.can_eat) {
+              showManualResult(data.message, "success");
+            } else {
+              showManualResult(`Last lunch: ${data.last_lunch}`, "warning");
+              showManualResult(
+                `Time remaining: ${data.time_remaining}`,
+                "info"
+              );
+              showManualResult(
+                `Next available: ${data.next_available}`,
+                "info"
+              );
+            }
+          })
+          .catch((error) => {
+            showManualResult(
+              "Error checking status: " + error.message,
+              "error"
+            );
+          });
+      }
+
+      function showManualResult(message, type) {
+        const resultDiv = document.getElementById("manualResult");
+        const messageDiv = document.createElement("div");
+        messageDiv.className = `message ${type}`;
+        messageDiv.textContent = message;
+        resultDiv.appendChild(messageDiv);
+      }
+
+      // Initialize QR scanner
+      window.addEventListener("load", function () {
+        html5QrcodeScanner = new Html5QrcodeScanner("reader", {
+          fps: 10,
+          qrbox: { width: 250, height: 250 },
+          aspectRatio: 1.0,
+        });
+        html5QrcodeScanner.render(onScanSuccess, onScanFailure);
+      });
+    </script>
+  </body>
+</html>
