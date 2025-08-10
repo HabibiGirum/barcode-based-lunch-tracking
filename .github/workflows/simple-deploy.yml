@@ -1,0 +1,64 @@
+name: Simple Deploy
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.9"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Test app
+        run: |
+          python -c "import main_production; print('✅ App imports successfully')"
+
+      - name: Deploy to Vercel (Manual)
+        run: |
+          echo "🚀 App is ready for deployment!"
+          echo "📋 To deploy manually:"
+          echo "1. Go to https://vercel.com"
+          echo "2. Click 'New Project'"
+          echo "3. Import this GitHub repository"
+          echo "4. Click 'Deploy'"
+          echo ""
+          echo "✅ Your app will be live in minutes!"
+
+      - name: Deploy to Railway (Manual)
+        run: |
+          echo "🚂 App is ready for Railway deployment!"
+          echo "📋 To deploy manually:"
+          echo "1. Go to https://railway.app"
+          echo "2. Click 'Start a New Project'"
+          echo "3. Choose 'Deploy from GitHub repo'"
+          echo "4. Select this repository"
+          echo "5. Railway will auto-deploy!"
+
+      - name: Deploy to Render (Manual)
+        run: |
+          echo "🎨 App is ready for Render deployment!"
+          echo "📋 To deploy manually:"
+          echo "1. Go to https://render.com"
+          echo "2. Click 'New Web Service'"
+          echo "3. Connect this GitHub repository"
+          echo "4. Render will auto-detect and deploy!"
+
+      - name: Success
+        run: |
+          echo "🎉 Your barcode app is ready for deployment!"
+          echo "🌐 Choose any platform above - they're all FREE!"
+          echo "📱 Your app will be live on the internet!"

@@ -29,7 +29,6 @@ jobs:
           python -c "import main_production; print('App imports successfully')"
 
       - name: Deploy to Railway
-        uses: bervProject/railway-deploy@v1.0.0
+        uses: railway/deploy@v1.0.0
         with:
           railway_token: ${{ secrets.RAILWAY_TOKEN }}
-          service: ${{ secrets.RAILWAY_SERVICE }}
