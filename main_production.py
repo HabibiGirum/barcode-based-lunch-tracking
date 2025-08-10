@@ -30,7 +30,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
 # Lunch tracking configuration
-LUNCH_COOLDOWN_HOURS = 12  # Can be changed to 24 if needed
+LUNCH_COOLDOWN_HOURS = int(os.getenv("LUNCH_COOLDOWN_HOURS", "12"))
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
@@ -75,8 +75,8 @@ async def create_user(
     # Generate QR code
     qr_data = f"user:{user.id}:{user.email}"
     qr = qrcode.QRCode(version=1, box_size=10, border=5)
-    qr.make(fit=True)
     qr.add_data(qr_data)
+    qr.make(fit=True)
     
     # Create QR code image
     img = qr.make_image(fill_color="black", back_color="white")
@@ -86,7 +86,7 @@ async def create_user(
     qr_path = f"static/barcodes/{qr_filename}"
     
     # Ensure directory exists
-    os.makedirs("static/barcodes", exist_ok=True)
+    os.makedirs(os.path.dirname(qr_path), exist_ok=True)
     img.save(qr_path)
     
     # Update user with QR code path
@@ -106,39 +106,31 @@ async def scan_lunch(
         raise HTTPException(status_code=404, detail="User not found")
     
     if not user.is_active:
-        raise HTTPException(status_code=400, detail="User account is deactivated")
+        raise HTTPException(status_code=400, detail="User is not active")
     
-    # Check if user has eaten lunch recently
-    now = datetime.utcnow()
-    cooldown_time = now - timedelta(hours=LUNCH_COOLDOWN_HOURS)
+    # Check cooldown period
+    last_lunch = db.query(LunchRecord).filter(
+        LunchRecord.user_id == user_id
+    ).order_by(LunchRecord.timestamp.desc()).first()
     
-    recent_lunch = db.query(LunchRecord).filter(
-        LunchRecord.user_id == user_id,
-        LunchRecord.timestamp > cooldown_time
-    ).first()
-    
-    if recent_lunch:
-        # User has already eaten lunch within cooldown period
-        return {
-            "status": "already_eaten",
-            "message": f"You already ate lunch at {recent_lunch.timestamp.strftime('%Y-%m-%d %H:%M')}",
-            "next_available": (recent_lunch.timestamp + timedelta(hours=LUNCH_COOLDOWN_HOURS)).strftime('%Y-%m-%d %H:%M')
-        }
+    if last_lunch:
+        time_since_last = datetime.utcnow() - last_lunch.timestamp
+        if time_since_last < timedelta(hours=LUNCH_COOLDOWN_HOURS):
+            remaining_hours = LUNCH_COOLDOWN_HOURS - (time_since_last.total_seconds() / 3600)
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Lunch already recorded. Please wait {remaining_hours:.1f} more hours."
+            )
     
     # Record lunch
     lunch_record = LunchRecord(
         user_id=user_id,
-        timestamp=now
+        timestamp=datetime.utcnow()
     )
     db.add(lunch_record)
     db.commit()
     
-    return {
-        "status": "success",
-        "message": f"Lunch recorded successfully for {user.name}",
-        "timestamp": now.strftime('%Y-%m-%d %H:%M'),
-        "next_available": (now + timedelta(hours=LUNCH_COOLDOWN_HOURS)).strftime('%Y-%m-%d %H:%M')
-    }
+    return {"message": "Lunch recorded successfully", "user_id": user_id}
 
 @app.get("/user/{user_id}/qr")
 async def get_user_qr(user_id: int, db: Session = Depends(get_db)):
@@ -147,7 +139,7 @@ async def get_user_qr(user_id: int, db: Session = Depends(get_db)):
     if not user or not user.qr_code_path:
         raise HTTPException(status_code=404, detail="QR code not found")
     
-    return {"qr_code_path": f"/static/barcodes/{user.qr_code_path}"}
+    return {"qr_code_path": user.qr_code_path}
 
 @app.post("/toggle_user_status")
 async def toggle_user_status(
@@ -162,46 +154,39 @@ async def toggle_user_status(
     user.is_active = not user.is_active
     db.commit()
     
-    return {"message": f"User {user.name} is now {'active' if user.is_active else 'inactive'}"}
+    return {"message": f"User {'activated' if user.is_active else 'deactivated'}", "user_id": user_id}
 
 @app.get("/lunch_status/{user_id}")
 async def get_lunch_status(user_id: int, db: Session = Depends(get_db)):
-    """Get current lunch status for a user"""
+    """Get lunch status for a specific user"""
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    now = datetime.utcnow()
-    cooldown_time = now - timedelta(hours=LUNCH_COOLDOWN_HOURS)
+    if not user.is_active:
+        return {"can_eat": False, "reason": "User is not active"}
     
-    recent_lunch = db.query(LunchRecord).filter(
-        LunchRecord.user_id == user_id,
-        LunchRecord.timestamp > cooldown_time
-    ).first()
+    # Check last lunch time
+    last_lunch = db.query(LunchRecord).filter(
+        LunchRecord.user_id == user_id
+    ).order_by(LunchRecord.timestamp.desc()).first()
     
-    if recent_lunch:
-        time_remaining = (recent_lunch.timestamp + timedelta(hours=LUNCH_COOLDOWN_HOURS)) - now
-        hours = int(time_remaining.total_seconds() // 3600)
-        minutes = int((time_remaining.total_seconds() % 3600) // 60)
-        
-        return {
-            "can_eat": False,
-            "last_lunch": recent_lunch.timestamp.strftime('%Y-%m-%d %H:%M'),
-            "time_remaining": f"{hours}h {minutes}m",
-            "next_available": (recent_lunch.timestamp + timedelta(hours=LUNCH_COOLDOWN_HOURS)).strftime('%Y-%m-%d %H:%M')
-        }
+    if not last_lunch:
+        return {"can_eat": True, "reason": "No lunch recorded today"}
+    
+    time_since_last = datetime.utcnow() - last_lunch.timestamp
+    if time_since_last >= timedelta(hours=LUNCH_COOLDOWN_HOURS):
+        return {"can_eat": True, "reason": "Cooldown period passed"}
     else:
-        return {
-            "can_eat": True,
-            "message": "You can eat lunch now!"
-        }
+        remaining_hours = LUNCH_COOLDOWN_HOURS - (time_since_last.total_seconds() / 3600)
+        return {"can_eat": False, "reason": f"Please wait {remaining_hours:.1f} more hours"}
 
 @app.get("/health")
 async def health_check():
-    """Health check endpoint for deployment platforms"""
+    """Health check endpoint for deployment"""
     return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
 
 if __name__ == "__main__":
     import uvicorn
-    port = int(os.environ.get("PORT", 8000))
+    port = int(os.getenv("PORT", 8000))
     uvicorn.run(app, host="0.0.0.0", port=port) 
